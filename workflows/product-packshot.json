@@ -1,0 +1,25 @@
+{
+  "1": {
+    "class_type": "Flux2ProImageNode",
+    "_meta": {
+      "title": "Studio Product Packshot (FLUX.2 Pro Partner Node)"
+    },
+    "inputs": {
+      "prompt": "Minimalist studio packshot centered on warm alabaster ivory seamless paper #faf9f5, crisp softbox top-left lighting, realistic subtle contact shadow, tactile material detail, clean commercial e-commerce product photography, zero text, zero badge, zero watermark",
+      "width": 1024,
+      "height": 1024,
+      "seed": 108,
+      "output_format": "png"
+    }
+  },
+  "2": {
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "Save Product Packshot"
+    },
+    "inputs": {
+      "filename_prefix": "zoth_packshot",
+      "images": ["1", 0]
+    }
+  }
+}

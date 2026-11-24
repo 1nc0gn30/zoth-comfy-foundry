@@ -1,0 +1,24 @@
+{
+  "1": {
+    "class_type": "PartnerVideoLoopNode",
+    "_meta": {
+      "title": "Ambient UI Hero Video Loop (1080p)"
+    },
+    "inputs": {
+      "prompt": "Slow imperceptible orbital camera drift around a brushed obsidian and warm gold metallic prism, subtle caustic light reflections, seamless 5-second dark UI hero backdrop, 24fps cinematic motion, zero text",
+      "width": 1920,
+      "height": 1080,
+      "seed": 42
+    }
+  },
+  "2": {
+    "class_type": "SaveVideo",
+    "_meta": {
+      "title": "Save Hero Loop"
+    },
+    "inputs": {
+      "filename_prefix": "zoth_hero_loop",
+      "video": ["1", 0]
+    }
+  }
+}

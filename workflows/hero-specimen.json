@@ -1,0 +1,25 @@
+{
+  "1": {
+    "class_type": "Flux2ProImageNode",
+    "_meta": {
+      "title": "Zoth Hero Specimen (FLUX.2 Pro Partner Node)"
+    },
+    "inputs": {
+      "prompt": "Sculptural matte obsidian and brushed antique bronze geometric monolith floating in quiet studio space, soft directional key light, subtle warm gold rim reflections, ultra-clean dark charcoal backdrop #0b0b10, architectural industrial design, 8k editorial product photography, zero text, zero watermark",
+      "width": 1440,
+      "height": 810,
+      "seed": 42,
+      "output_format": "png"
+    }
+  },
+  "2": {
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "Save Hero Specimen"
+    },
+    "inputs": {
+      "filename_prefix": "zoth_hero_specimen",
+      "images": ["1", 0]
+    }
+  }
+}

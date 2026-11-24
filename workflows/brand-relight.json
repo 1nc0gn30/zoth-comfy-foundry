@@ -1,0 +1,24 @@
+{
+  "1": {
+    "class_type": "FluxKontextProImageNode",
+    "_meta": {
+      "title": "Brand Relight & Style Transfer (FLUX.1 Kontext Pro)"
+    },
+    "inputs": {
+      "prompt": "Keep exact product silhouette and proportions, relight with warm editorial architectural tungsten key light and crisp obsidian shadows, subtle film grain, museum-grade studio finish",
+      "image_url": "",
+      "seed": 77,
+      "output_format": "png"
+    }
+  },
+  "2": {
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "Save Relit Asset"
+    },
+    "inputs": {
+      "filename_prefix": "zoth_brand_relight",
+      "images": ["1", 0]
+    }
+  }
+}

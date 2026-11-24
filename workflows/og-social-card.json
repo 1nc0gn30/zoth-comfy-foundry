@@ -1,0 +1,25 @@
+{
+  "1": {
+    "class_type": "Flux2ProImageNode",
+    "_meta": {
+      "title": "OpenGraph Social Card Hero (FLUX.2 Pro Partner Node)"
+    },
+    "inputs": {
+      "prompt": "High-craft editorial OpenGraph social card hero banner, architectural dark obsidian glass and brushed antique bronze sculptural emblem positioned on the right third, generous clean matte charcoal #0b0b10 negative space on the left for title overlay, soft directional warm gold rim light, crisp industrial design photography for modern web product launch, zero embedded text, zero letters, zero watermark",
+      "width": 1200,
+      "height": 630,
+      "seed": 314,
+      "output_format": "png"
+    }
+  },
+  "2": {
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "Save OpenGraph Social Card"
+    },
+    "inputs": {
+      "filename_prefix": "zoth_og_social_card",
+      "images": ["1", 0]
+    }
+  }
+}

@@ -1,4 +1,4 @@
-# Zoth Comfy Cloud Asset Foundry (`zoth-comfy`)
+# Zoth Comfy Cloud Asset Foundry (`zoth-comfy` v1.1.0)
 
 Zero-dependency Python CLI & workflow library connecting your Zoth web projects to **Comfy Cloud** (`https://cloud.comfy.org`) and **Comfy Partner Nodes** (FLUX.2 Pro, FLUX.1 Kontext, Partner Video Loops) — zero local GPU VRAM required.
 
@@ -16,15 +16,21 @@ Zero-dependency Python CLI & workflow library connecting your Zoth web projects 
 | Preset | Purpose | Est. Cost |
 | :--- | :--- | :--- |
 | `hero-specimen` | 3D obsidian/gold/glass hero artwork (`1440×810`, FLUX.2 Pro) | ~6.3–12.7 credits |
-| `product-packshot` | Locked-lighting studio packshots for Hatch/Hush/POD (`1024×1024`) | ~6.3 credits |
+| `product-packshot` | Locked-lighting studio packshots for Hatch/Hush/POD (`1024×1024`, FLUX.2 Pro) | ~6.3 credits |
 | `brand-relight` | Image-to-image relight & style transfer (FLUX.1 Kontext Pro) | ~8.4 credits |
 | `hero-loop` | Subtle 1080p looping hero video backdrop | ~30–90 credits |
+| `ui-texture-tile` | Seamless dark obsidian / warm alabaster tactile surface texture (`1024×1024`, FLUX.2 Pro) for CSS layers | ~6.3 credits |
+| `og-social-card` | High-craft `1200×630` OpenGraph / Twitter Card hero banner (FLUX.2 Pro) for Netlify sites | ~6.3 credits |
 
 ## Usage Examples
 
 ```bash
 # Preview resolved workflow JSON without spending credits
 zoth-comfy render hero-specimen --prompt "Brushed obsidian geometric prism, warm gold rim light" --dry-run
+
+# Generate a ready-to-run 3-item Hatch/Hush/POD packshot batch manifest
+zoth-comfy manifest-init --out manifest.json --preset product-packshot
+zoth-comfy batch manifest.json --out-dir ./public/assets/products/ --dry-run
 
 # Render a hero asset directly into a site repo
 zoth-comfy render hero-specimen \

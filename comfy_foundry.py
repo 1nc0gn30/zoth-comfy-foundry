@@ -17,6 +17,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+__version__ = "1.1.0"
+
 ROOT_DIR = Path(__file__).resolve().parent
 WORKFLOWS_DIR = ROOT_DIR / "workflows"
 DEFAULT_BASE_URL = "https://cloud.comfy.org"
@@ -42,6 +44,16 @@ PRESET_META = {
         "file": "hero-loop.json",
         "desc": "Ambient 1080p UI hero video loop workflow template (Partner Video Node)",
         "est_credits": "~30–90 credits/run (~$0.14–$0.43)",
+    },
+    "ui-texture-tile": {
+        "file": "ui-texture-tile.json",
+        "desc": "Seamless dark obsidian / warm alabaster tactile surface texture (1024×1024, FLUX.2 Pro) for CSS background layers",
+        "est_credits": "~6.3 credits/run (~$0.03)",
+    },
+    "og-social-card": {
+        "file": "og-social-card.json",
+        "desc": "High-craft 1200×630 OpenGraph / Twitter Card hero banner (FLUX.2 Pro) for Netlify production sites",
+        "est_credits": "~6.3 credits/run (~$0.03)",
     },
 }
 
@@ -198,6 +210,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     key = load_api_key()
     base_url = os.environ.get("COMFY_BASE_URL", DEFAULT_BASE_URL)
     info = {
+        "version": __version__,
         "configured": bool(key),
         "key_source": "env" if (os.environ.get("COMFY_API_KEY") or os.environ.get("COMFY_CLOUD_API_KEY")) else ("file" if ENV_FILE.exists() else "none"),
         "env_file": str(ENV_FILE),
@@ -208,7 +221,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(info, indent=2))
     else:
-        print(f"Comfy Cloud Foundry | base={base_url}")
+        print(f"Comfy Cloud Foundry v{__version__} | base={base_url}")
         print(f"  API Key   : {'CONFIGURED (' + info['key_source'] + ')' if key else 'MISSING — run: zoth-comfy auth <key>'}")
         print(f"  Key URL   : {info['api_keys_url']}")
         print(f"  Presets   : {', '.join(info['presets'])}")
@@ -294,8 +307,51 @@ def cmd_batch(args: argparse.Namespace) -> int:
     return 0
 
 
+def build_example_manifest(preset: str = "product-packshot") -> Dict[str, Any]:
+    return {
+        "version": __version__,
+        "default_workflow": preset,
+        "items": [
+            {
+                "filename": "hatch-obsidian-sound-lamp.png",
+                "workflow": preset,
+                "seed": 101,
+                "width": 1024,
+                "height": 1024,
+                "prompt": "Minimalist Hatch-style bedside acoustic sound lamp in matte obsidian ceramic with brushed bronze ring, centered on warm alabaster seamless paper #faf9f5, softbox top-left studio lighting, crisp contact shadow, commercial e-commerce packshot, zero text, zero watermark",
+            },
+            {
+                "filename": "hush-alabaster-diffuser.png",
+                "workflow": preset,
+                "seed": 102,
+                "width": 1024,
+                "height": 1024,
+                "prompt": "Minimalist Hush-style sculpted warm alabaster stone aroma diffuser vessel with subtle fluted ridges, centered on warm ivory seamless sweep #faf9f5, soft directional studio key light, realistic tactile ceramic finish, e-commerce product packshot, zero text, zero watermark",
+            },
+            {
+                "filename": "pod-heavyweight-studio-tote.png",
+                "workflow": preset,
+                "seed": 103,
+                "width": 1024,
+                "height": 1024,
+                "prompt": "Heavyweight organic charcoal canvas POD studio tote bag with subtle woven texture, structured upright front three-quarter view centered on warm alabaster paper #faf9f5, soft diffused studio lighting, crisp stitching detail, commercial catalog packshot, zero text, zero logo",
+            },
+        ],
+    }
+
+
+def cmd_manifest_init(args: argparse.Namespace) -> int:
+    manifest = build_example_manifest(preset=args.preset)
+    out_path = Path(args.out).expanduser()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    print(f"Wrote {len(manifest['items'])}-item batch manifest (preset={args.preset}) -> {out_path}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="zoth-comfy", description="Zoth Comfy Cloud Asset Foundry CLI")
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sp = sub.add_parser("status", help="Show Comfy Cloud config & preset status")
@@ -311,7 +367,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_presets)
 
     sp = sub.add_parser("render", help="Run a Comfy Cloud preset or API workflow JSON")
-    sp.add_argument("workflow", help="Preset name (hero-specimen, product-packshot, brand-relight, hero-loop) or path to workflow_api.json")
+    sp.add_argument("workflow", help=f"Preset name ({', '.join(PRESET_META.keys())}) or path to workflow_api.json")
     sp.add_argument("--prompt", required=True)
     sp.add_argument("--negative", default=None)
     sp.add_argument("--seed", type=int, default=None)
@@ -331,6 +387,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--seed", type=int, default=42)
     sp.add_argument("--dry-run", action="store_true")
     sp.set_defaults(func=cmd_batch)
+
+    sp = sub.add_parser("manifest-init", help="Write a ready-to-run 3-item Hatch/Hush/POD batch manifest JSON")
+    sp.add_argument("--out", default="manifest.json", help="Output path for generated manifest JSON (default: manifest.json)")
+    sp.add_argument("--preset", default="product-packshot", choices=list(PRESET_META.keys()), help="Workflow preset assigned to items (default: product-packshot)")
+    sp.set_defaults(func=cmd_manifest_init)
 
     return p
 

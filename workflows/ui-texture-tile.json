@@ -1,0 +1,25 @@
+{
+  "1": {
+    "class_type": "Flux2ProImageNode",
+    "_meta": {
+      "title": "UI Surface Texture Tile (FLUX.2 Pro Partner Node)"
+    },
+    "inputs": {
+      "prompt": "Seamless tileable dark obsidian and warm alabaster tactile micro-grain surface texture, subtle architectural mineral stone and fine cotton paper weave, perfectly even edge-to-edge studio illumination, zero vignette, zero visible seams, clean low-contrast UI CSS background layer, 8k macro material scan, zero text, zero watermark",
+      "width": 1024,
+      "height": 1024,
+      "seed": 204,
+      "output_format": "png"
+    }
+  },
+  "2": {
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "Save UI Texture Tile"
+    },
+    "inputs": {
+      "filename_prefix": "zoth_ui_texture_tile",
+      "images": ["1", 0]
+    }
+  }
+}

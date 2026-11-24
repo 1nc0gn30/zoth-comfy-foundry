@@ -1,0 +1,25 @@
+{
+  "1": {
+    "class_type": "Flux2ProImageNode",
+    "_meta": {
+      "title": "Architectural Isometric Diorama (FLUX.2 Pro Partner Node)"
+    },
+    "inputs": {
+      "prompt": "Architectural isometric 3D diorama specimen mounted on a precision beveled matte obsidian plinth floating over a quiet charcoal #0b0b10 studio void, miniature brutalist stone and smoked glass sovereign compute pavilion with warm brushed antique gold #d4af37 structural accents and subtle amber interior light, crisp 30-degree orthographic isometric camera, soft directional studio key lighting and clean ambient occlusion, editorial architectural model photography, zero text, zero watermark",
+      "width": 1344,
+      "height": 768,
+      "seed": 512,
+      "output_format": "png"
+    }
+  },
+  "2": {
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "Save Isometric Diorama"
+    },
+    "inputs": {
+      "filename_prefix": "zoth_isometric_diorama",
+      "images": ["1", 0]
+    }
+  }
+}

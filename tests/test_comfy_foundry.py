@@ -2,15 +2,44 @@ import http.server
 import json
 import os
 import stat
+import struct
 import subprocess
 import sys
 import threading
+from html.parser import HTMLParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import comfy_foundry as cf
+
+
+def _make_minimal_png(width: int, height: int) -> bytes:
+    """Create a valid PNG signature + IHDR chunk sufficient for header inspection."""
+    ihdr_data = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    ihdr_chunk = struct.pack(">I", len(ihdr_data)) + b"IHDR" + ihdr_data + b"\x00\x00\x00\x00"
+    return b"\x89PNG\r\n\x1a\n" + ihdr_chunk
+
+
+class _GalleryHTMLValidator(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.img_tags = []
+        self.tags_opened = []
+        self.tags_closed = []
+        self.has_viewport = False
+
+    def handle_starttag(self, tag, attrs):
+        attr_map = dict(attrs)
+        self.tags_opened.append(tag)
+        if tag == "img":
+            self.img_tags.append(attr_map)
+        if tag == "meta" and attr_map.get("name") == "viewport":
+            self.has_viewport = True
+
+    def handle_endtag(self, tag):
+        self.tags_closed.append(tag)
 
 
 def test_all_workflow_presets_valid_json():
@@ -21,10 +50,13 @@ def test_all_workflow_presets_valid_json():
         "hero-loop",
         "ui-texture-tile",
         "og-social-card",
+        "mobile-app-icon",
+        "isometric-diorama",
     }
+    assert cf.__version__ == "1.2.0"
     assert set(cf.PRESET_META.keys()) == expected_presets
-    assert len(cf.PRESET_META) == 6
-    for name, meta in cf.PRESET_META.items():
+    assert len(cf.PRESET_META) == 8
+    for name, _meta in cf.PRESET_META.items():
         wf = cf.load_workflow(name)
         assert isinstance(wf, dict) and len(wf) >= 2
         for _node_id, node in wf.items():
@@ -39,6 +71,18 @@ def test_all_workflow_presets_valid_json():
     assert og["1"]["class_type"] == "Flux2ProImageNode"
     assert og["1"]["inputs"]["width"] == 1200
     assert og["1"]["inputs"]["height"] == 630
+
+    icon = cf.load_workflow("mobile-app-icon")
+    assert icon["1"]["class_type"] == "Flux2ProImageNode"
+    assert icon["1"]["inputs"]["width"] == 1024
+    assert icon["1"]["inputs"]["height"] == 1024
+    assert "squircle" in icon["1"]["inputs"]["prompt"].lower()
+
+    diorama = cf.load_workflow("isometric-diorama")
+    assert diorama["1"]["class_type"] == "Flux2ProImageNode"
+    assert diorama["1"]["inputs"]["width"] == 1344
+    assert diorama["1"]["inputs"]["height"] == 768
+    assert "isometric" in diorama["1"]["inputs"]["prompt"].lower()
 
 
 def test_inject_workflow_params():
@@ -124,28 +168,208 @@ def test_end_to_end_mock_comfy_cloud_client(tmp_path):
         srv.server_close()
 
 
+def test_verify_unconfigured_exits_cleanly(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cf, "ENV_FILE", tmp_path / "missing.env")
+    monkeypatch.delenv("COMFY_API_KEY", raising=False)
+    monkeypatch.delenv("COMFY_CLOUD_API_KEY", raising=False)
+
+    rc = cf.main(["verify", "--json"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    payload = json.loads(out)
+    assert payload["version"] == "1.2.0"
+    assert payload["configured"] is False
+    assert payload["verified"] is False
+    assert payload["ok"] is False
+    assert payload["status"] == "unconfigured"
+    assert "zoth-comfy auth <KEY>" in payload["next_step"]
+
+    rc_text = cf.main(["verify"])
+    assert rc_text == 0
+    text_out = capsys.readouterr().out
+    assert "zoth-comfy auth <KEY>" in text_out
+
+
+def test_verify_mocked_http_valid_unauthorized_and_no_secret_leak(tmp_path, monkeypatch, capsys):
+    secret_valid = "cf_live_super_secret_99887766"
+    secret_bad = "cf_live_bad_secret_11223344"
+
+    class MockVerifyHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            pass
+
+        def do_GET(self):
+            key = self.headers.get("X-API-Key", "")
+            if self.path == "/api/user" and key == secret_valid:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"user": "zoth-studio", "ok": True}).encode("utf-8"))
+            elif self.path == "/api/user":
+                self.send_response(401)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                # Deliberately echo bad key in server error body to ensure client never leaks it
+                self.wfile.write(json.dumps({"error": f"Invalid key {key}"}).encode("utf-8"))
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), MockVerifyHandler)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        monkeypatch.setattr(cf, "ENV_FILE", tmp_path / "missing.env")
+        monkeypatch.setenv("COMFY_BASE_URL", f"http://127.0.0.1:{port}")
+
+        # 1. Valid key -> rc 0, verified True, never echoes secret
+        monkeypatch.setenv("COMFY_API_KEY", secret_valid)
+        rc_ok = cf.main(["verify", "--json", "--timeout", "3"])
+        out_ok = capsys.readouterr().out
+        assert rc_ok == 0
+        assert secret_valid not in out_ok
+        data_ok = json.loads(out_ok)
+        assert data_ok["configured"] is True
+        assert data_ok["verified"] is True
+        assert data_ok["ok"] is True
+        assert data_ok["status"] == "valid"
+        assert data_ok["http_status"] == 200
+        assert data_ok["endpoint"] == "/api/user"
+
+        # 2. Unauthorized key -> rc 1, structured unauthorized JSON, never echoes secret
+        monkeypatch.setenv("COMFY_API_KEY", secret_bad)
+        rc_bad = cf.main(["verify", "--json", "--timeout", "3"])
+        out_bad = capsys.readouterr().out
+        assert rc_bad == 1
+        assert secret_bad not in out_bad
+        data_bad = json.loads(out_bad)
+        assert data_bad["configured"] is True
+        assert data_bad["verified"] is False
+        assert data_bad["ok"] is False
+        assert data_bad["status"] == "unauthorized"
+        assert data_bad["http_status"] == 401
+        assert "zoth-comfy auth <KEY>" in data_bad["next_step"]
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_gallery_generates_valid_obsidian_html_without_secret_leaks(tmp_path, monkeypatch, capsys):
+    leaked_candidate = "cf_secret_do_not_expose_554433"
+    monkeypatch.setenv("COMFY_API_KEY", leaked_candidate)
+
+    out_dir = tmp_path / "outputs"
+    out_dir.mkdir()
+
+    # 1. Rendered PNG + sidecar metadata JSON
+    img_path = out_dir / "zoth_icon.png"
+    img_path.write_bytes(_make_minimal_png(1024, 1024))
+    (out_dir / "zoth_icon.json").write_text(
+        json.dumps(
+            {
+                "dry_run": True,
+                "workflow": "mobile-app-icon",
+                "api_key": leaked_candidate,
+                "prompt_graph": cf.inject_workflow_params(
+                    cf.load_workflow("mobile-app-icon"),
+                    prompt=f"Obsidian squircle emblem <script>alert(1)</script> {leaked_candidate}",
+                    seed=777,
+                ),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # 2. Standalone dry-run JSON for isometric-diorama
+    (out_dir / "diorama-plan.json").write_text(
+        json.dumps(
+            {
+                "dry_run": True,
+                "workflow": "isometric-diorama",
+                "prompt_graph": cf.load_workflow("isometric-diorama"),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # 3. Rendered MP4 placeholder
+    (out_dir / "hero_loop.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42")
+
+    rc = cf.main(["gallery", "--out", str(out_dir), "--json"])
+    assert rc == 0
+    out_json = capsys.readouterr().out
+    assert leaked_candidate not in out_json
+
+    summary = json.loads(out_json)
+    assert summary["version"] == "1.2.0"
+    assert summary["counts"]["images"] == 1
+    assert summary["counts"]["videos"] == 1
+    assert summary["counts"]["manifests"] == 2
+    assert summary["counts"]["total"] == 4
+
+    index_html = out_dir / "index.html"
+    assert index_html.exists()
+    html_text = index_html.read_text(encoding="utf-8")
+
+    # Zero secret leaks & XSS escaped
+    assert leaked_candidate not in html_text
+    assert "<script>alert(1)</script>" not in html_text
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html_text
+
+    # Valid HTML structure & non-empty alt attributes on every <img>
+    assert html_text.lstrip().startswith("<!DOCTYPE html>")
+    assert html_text.rstrip().endswith("</html>")
+    validator = _GalleryHTMLValidator()
+    validator.feed(html_text)
+    assert validator.has_viewport is True
+    assert "style" in validator.tags_opened and "style" in validator.tags_closed
+    assert "body" in validator.tags_opened and "body" in validator.tags_closed
+    assert len(validator.img_tags) >= 1
+    for img_attrs in validator.img_tags:
+        assert "alt" in img_attrs and len(img_attrs["alt"].strip()) > 0
+
+    # Metadata & open-access attribution invariants
+    assert "1024×1024" in html_text
+    assert "1344×768" in html_text
+    assert "mobile-app-icon" in html_text
+    assert "isometric-diorama" in html_text
+    assert "Engineered by Neal Frazier Tech (@1nc0gn30) • NullAI Platform" in html_text
+    assert "https://buy.stripe.com/3cIfZg27PdKo2D64Ocfw40X" in html_text
+    assert "GG2eQbVh8ut1BK6j1A2tz7pSySdLpD38BgyEhGcxdXoK" in html_text
+
+
 def test_cli_help_status_presets_and_dry_run():
     for args in (
         ["--help"],
         ["--version"],
         ["status", "--json"],
         ["presets", "--json"],
+        ["verify", "--json"],
         ["render", "hero-specimen", "--prompt", "Obsidian coin", "--seed", "7", "--dry-run"],
         ["render", "ui-texture-tile", "--prompt", "Obsidian grain tile", "--seed", "11", "--dry-run"],
         ["render", "og-social-card", "--prompt", "Netlify OG hero", "--seed", "12", "--dry-run"],
+        ["render", "mobile-app-icon", "--prompt", "Obsidian gold app icon", "--seed", "13", "--dry-run"],
+        ["render", "isometric-diorama", "--prompt", "Isometric obsidian citadel", "--seed", "14", "--dry-run"],
     ):
+        env = dict(os.environ)
+        env.pop("COMFY_API_KEY", None)
+        env.pop("COMFY_CLOUD_API_KEY", None)
         res = subprocess.run(
             [sys.executable, str(ROOT / "comfy_foundry.py"), *args],
             capture_output=True,
             text=True,
+            env=env,
             check=False,
         )
         assert res.returncode == 0, res.stderr
+        if args == ["--version"]:
+            assert "1.2.0" in res.stdout
         if "--json" in args or "--dry-run" in args:
             parsed = json.loads(res.stdout)
             assert isinstance(parsed, dict)
             if args[0] == "presets":
-                assert len(parsed) == 6
+                assert len(parsed) == 8
 
 
 def test_manifest_init_and_batch_dry_run(tmp_path):

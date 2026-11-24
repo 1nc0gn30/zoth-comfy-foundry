@@ -1,0 +1,25 @@
+{
+  "1": {
+    "class_type": "Flux2ProImageNode",
+    "_meta": {
+      "title": "Mobile App Icon Emblem (FLUX.2 Pro Partner Node)"
+    },
+    "inputs": {
+      "prompt": "Squircle-safe mobile app icon emblem centered with generous outer breathing margin for iOS and Android adaptive icon masks, sculpted matte obsidian monolithic core #0b0b10 inlaid with precision brushed warm gold #d4af37 geometric sigil, subtle chamfered bevels, soft top-left studio rim illumination, refined dark luxury hardware finish, crisp vector-clean industrial icon design, zero text, zero letters, zero watermark",
+      "width": 1024,
+      "height": 1024,
+      "seed": 408,
+      "output_format": "png"
+    }
+  },
+  "2": {
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "Save Mobile App Icon"
+    },
+    "inputs": {
+      "filename_prefix": "zoth_mobile_app_icon",
+      "images": ["1", 0]
+    }
+  }
+}

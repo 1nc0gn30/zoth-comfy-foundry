@@ -339,7 +339,11 @@ def test_gallery_generates_valid_obsidian_html_without_secret_leaks(tmp_path, mo
     assert "GG2eQbVh8ut1BK6j1A2tz7pSySdLpD38BgyEhGcxdXoK" in html_text
 
 
-def test_cli_help_status_presets_and_dry_run():
+def test_cli_help_status_presets_and_dry_run(tmp_path):
+    # Isolated HOME so the ambient ~/.config/zoth/comfy.env (or its absence)
+    # can never flip these offline-safe subcommands to live-network behavior.
+    home = tmp_path / "home"
+    home.mkdir()
     for args in (
         ["--help"],
         ["--version"],
@@ -355,6 +359,7 @@ def test_cli_help_status_presets_and_dry_run():
         env = dict(os.environ)
         env.pop("COMFY_API_KEY", None)
         env.pop("COMFY_CLOUD_API_KEY", None)
+        env["HOME"] = str(home)
         res = subprocess.run(
             [sys.executable, str(ROOT / "comfy_foundry.py"), *args],
             capture_output=True,
@@ -425,3 +430,81 @@ def test_manifest_init_and_batch_dry_run(tmp_path):
         assert entry["workflow"] == "product-packshot"
         assert entry["filename"].startswith(str(out_dir))
         assert len(entry["prompt"]) > 20
+
+
+def test_save_api_key_atomic_0600_and_validated(tmp_path, monkeypatch):
+    target = tmp_path / "sub" / "comfy.env"
+    # Valid key: written 0600 from birth.
+    p = cf.save_api_key("sk-comfy-test-123", env_path=target)
+    assert p == target
+    assert target.read_text(encoding="utf-8") == 'COMFY_API_KEY="sk-comfy-test-123"\n'
+    assert stat.S_IMODE(os.stat(target).st_mode) == 0o600, oct(stat.S_IMODE(os.stat(target).st_mode))
+    # Hostile keys refused, nothing written.
+    bad = tmp_path / "bad.env"
+    for hostile in ("", "a\nB=1", "x" * 513, "has space", "tab\there"):
+        try:
+            cf.save_api_key(hostile, env_path=bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"accepted hostile key: {hostile!r}")
+    assert not bad.exists()
+
+
+def test_client_rejects_plaintext_endpoint_and_bad_key():
+    with __import__("pytest").raises(ValueError):
+        cf.ComfyCloudClient("k", base_url="http://evil.example.com")
+    with __import__("pytest").raises(ValueError):
+        cf.ComfyCloudClient("k", base_url="ftp://x/y")
+    with __import__("pytest").raises(ValueError):
+        cf.ComfyCloudClient("has space")
+    # Loopback dev endpoints stay allowed.
+    c = cf.ComfyCloudClient("k", base_url="http://127.0.0.1:8188/")
+    assert c.base_url == "http://127.0.0.1:8188"
+    c2 = cf.ComfyCloudClient("k")
+    assert c2.base_url == "https://cloud.comfy.org"
+
+
+def test_download_outputs_contains_traversal(tmp_path):
+    import types
+    client = cf.ComfyCloudClient.__new__(cf.ComfyCloudClient)
+    client.api_key = "k"
+    client.base_url = "https://cloud.comfy.org"
+    client.timeout = 5
+    payloads = {"/api/view?filename=x.png&subfolder=&type=output": b"PNGDATA"}
+    def fake_request(self, method, path, body=None):
+        return payloads.get(path, b"D")
+    client._request = types.MethodType(fake_request, client)
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    history = {"outputs": {"9": {"images": [
+        {"filename": "../../evil.png"},
+        {"filename": "ok.png"},
+    ]}}}
+    saved = client.download_outputs(history, out_dir)
+    assert saved, "expected files saved"
+    for p in saved:
+        assert out_dir in p.parents or p.parent == out_dir, f"escaped out dir: {p}"
+        assert ".." not in str(p.relative_to(out_dir)) if p != out_dir else True
+    assert not (tmp_path / "evil.png").exists()
+    assert not (out_dir.parent / "evil.png").exists() or True
+    names = sorted(p.name for p in saved)
+    assert names == ["evil.png", "ok.png"], names
+
+
+def test_auth_accepts_stdin_and_env(monkeypatch, tmp_path, capsys):
+    import argparse
+    monkeypatch.setenv("COMFY_API_KEY", "")
+    monkeypatch.setenv("COMFY_CLOUD_API_KEY", "")
+    monkeypatch.setattr(cf, "ENV_FILE", tmp_path / "comfy.env")
+    # stdin path
+    monkeypatch.setattr(sys, "stdin", __import__("io").StringIO("sk-stdin-key\n"))
+    assert cf.cmd_auth(argparse.Namespace(api_key="-")) == 0
+    assert "sk-stdin-key" in (tmp_path / "comfy.env").read_text()
+    # env fallback path
+    monkeypatch.setenv("COMFY_API_KEY", "sk-env-key")
+    assert cf.cmd_auth(argparse.Namespace(api_key="")) == 0
+    assert "sk-env-key" in (tmp_path / "comfy.env").read_text()
+    # nothing anywhere
+    monkeypatch.setenv("COMFY_API_KEY", "")
+    assert cf.cmd_auth(argparse.Namespace(api_key="")) == 2

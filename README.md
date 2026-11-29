@@ -5,9 +5,11 @@ Zero-dependency Python CLI & workflow library connecting Zoth web, mobile, and O
 ## Quick Setup (1 Minute)
 
 1. Generate your API key at **https://platform.comfy.org/profile/api-keys**
-2. Save it locally (`chmod 600 ~/.config/zoth/comfy.env`, never committed to git) and verify reachability:
+2. Save it locally (`chmod 600 ~/.config/zoth/comfy.env`, never committed to git) and verify reachability.
+   Prefer stdin or the environment so the key never appears in `ps` output:
    ```bash
-   zoth-comfy auth "<YOUR_COMFY_API_KEY>"
+   printf '%s' "$COMFY_API_KEY" | zoth-comfy auth -
+   # ...or: zoth-comfy auth "<YOUR_COMFY_API_KEY>"
    zoth-comfy status
    zoth-comfy verify --json
    ```

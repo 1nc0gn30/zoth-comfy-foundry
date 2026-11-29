@@ -118,9 +118,24 @@ def detect_key_source() -> str:
     return "none"
 
 
-def save_api_key(api_key: str, env_path: Path = ENV_FILE) -> Path:
+def save_api_key(api_key: str, env_path: Optional[Path] = None) -> Path:
+    if env_path is None:
+        env_path = ENV_FILE
+    cleaned = api_key.strip()
+    if not cleaned or len(cleaned) > 512 or any(c.isspace() or ord(c) < 32 for c in cleaned):
+        raise ValueError("refusing to store an empty, oversized, or whitespace-bearing API key")
     env_path.parent.mkdir(parents=True, exist_ok=True)
-    env_path.write_text(f'COMFY_API_KEY="{api_key.strip()}"\n', encoding="utf-8")
+    # Atomic 0600 from birth: no umask window where the key is world-readable.
+    fd = os.open(env_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(f'COMFY_API_KEY="{cleaned}"\n')
+    except BaseException:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        raise
     os.chmod(env_path, stat.S_IRUSR | stat.S_IWUSR)
     return env_path
 
@@ -203,6 +218,17 @@ def inject_workflow_params(
 
 class ComfyCloudClient:
     def __init__(self, api_key: str, base_url: str = DEFAULT_BASE_URL, timeout: float = 30.0):
+        if not api_key or len(api_key) > 512 or any(c.isspace() for c in api_key):
+            raise ValueError("refusing an empty, oversized, or whitespace-bearing API key")
+        try:
+            parts = urllib.parse.urlparse(base_url)
+        except Exception:
+            raise ValueError(f"refusing unparseable Comfy endpoint: {base_url!r}")
+        host = (parts.hostname or "").lower()
+        # Pin to TLS except loopback dev endpoints — COMFY_BASE_URL is env-set
+        # and must not silently downgrade the key transport to cleartext.
+        if parts.scheme != "https" and host not in ("127.0.0.1", "localhost", "::1"):
+            raise ValueError(f"refusing non-HTTPS Comfy endpoint: {base_url!r}")
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
@@ -337,6 +363,9 @@ class ComfyCloudClient:
             return saved
         out_path.parent.mkdir(parents=True, exist_ok=True)
         for idx, item in enumerate(files):
+            # Server-supplied filenames are untrusted path components: strip
+            # directories so a hostile payload can never escape out_path.
+            safe_name = Path(str(item.get("filename", f"asset_{idx}.png"))).name or f"asset_{idx}.png"
             qs = urllib.parse.urlencode(
                 {
                     "filename": item["filename"],
@@ -349,9 +378,9 @@ class ComfyCloudClient:
                 dest = out_path
             else:
                 target_dir = out_path if out_path.is_dir() else out_path.parent
-                stem = out_path.stem if not out_path.is_dir() else Path(item["filename"]).stem
-                ext = Path(item["filename"]).suffix or ".png"
-                dest = target_dir / (f"{stem}_{idx}{ext}" if not out_path.is_dir() else item["filename"])
+                stem = out_path.stem if not out_path.is_dir() else Path(safe_name).stem
+                ext = Path(safe_name).suffix or ".png"
+                dest = target_dir / (f"{stem}_{idx}{ext}" if not out_path.is_dir() else safe_name)
             dest.write_bytes(raw if isinstance(raw, bytes) else bytes(raw))
             saved.append(dest)
         return saved
@@ -1358,7 +1387,20 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
 
 def cmd_auth(args: argparse.Namespace) -> int:
-    path = save_api_key(args.api_key)
+    raw = args.api_key
+    if raw == "-":
+        # Read from stdin so the key never appears in `ps` output.
+        raw = sys.stdin.read().strip()
+    elif not raw:
+        raw = os.environ.get("COMFY_API_KEY", "").strip() or os.environ.get("COMFY_CLOUD_API_KEY", "").strip()
+    if not raw:
+        print("Error: no API key given. Use `auth -` (stdin), `auth <key>`, or set COMFY_API_KEY.", file=sys.stderr)
+        return 2
+    try:
+        path = save_api_key(raw)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
     print(f"Saved Comfy Cloud API key (chmod 600) -> {path}")
     return 0
 
@@ -1524,7 +1566,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_verify)
 
     sp = sub.add_parser("auth", help="Save Comfy Cloud API key to ~/.config/zoth/comfy.env (chmod 600)")
-    sp.add_argument("api_key")
+    sp.add_argument("api_key", nargs="?", default="", help="API key, '-' to read from stdin, or omit to use $COMFY_API_KEY")
     sp.set_defaults(func=cmd_auth)
 
     sp = sub.add_parser("presets", help="List built-in Comfy Cloud UI/asset workflow presets")
